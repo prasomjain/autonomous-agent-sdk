@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python-version: ["3.13"]
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Python ${{ matrix.python-version }}
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ matrix.python-version }}
+
+    - name: Install uv
+      run: |
+        curl -LsSf https://astral.sh/uv/install.sh | sh
+      shell: bash
+      if: runner.os != 'Windows'
+
+    - name: Install uv (Windows)
+      run: |
+        irm https://astral.sh/uv/install.ps1 | iex
+      shell: pwsh
+      if: runner.os == 'Windows'
+
+    - name: Install dependencies
+      run: |
+        uv sync --extra dev
+
+    - name: Run type checking
+      run: |
+        uv run mypy agent.py config.py utils.py
+      continue-on-error: true
+
+    - name: Run linting
+      run: |
+        uv run ruff check .
+
+    - name: Run tests
+      run: |
+        uv run pytest --cov --cov-report=xml --cov-report=term
+
+    - name: Upload coverage to Codecov
+      uses: codecov/codecov-action@v4
+      with:
+        file: ./coverage.xml
+        fail_ci_if_error: false
+      if: matrix.os == 'ubuntu-latest'
+
+  lint:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.13"
+
+    - name: Install uv
+      run: |
+        curl -LsSf https://astral.sh/uv/install.sh | sh
+
+    - name: Install dependencies
+      run: |
+        uv sync --extra dev
+
+    - name: Check formatting
+      run: |
+        uv run ruff format --check .
+
+    - name: Run linting
+      run: |
+        uv run ruff check .
