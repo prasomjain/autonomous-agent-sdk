@@ -1,6 +1,5 @@
 """Utility functions for data processing and user operations."""
 
-from typing import Optional
 
 
 def calculate_average(numbers: list[float]) -> float:
@@ -35,7 +34,7 @@ def calculate_average(numbers: list[float]) -> float:
         raise TypeError(f"All elements must be numeric: {e}") from e
 
 
-def get_user_name(user: Optional[dict[str, Optional[str]]]) -> str:
+def get_user_name(user: dict[str, str | None] | None) -> str:
     """
     Extract and format a user's name from a user dictionary.
 
@@ -71,3 +70,4 @@ def get_user_name(user: Optional[dict[str, Optional[str]]]) -> str:
         raise TypeError(f"Expected name to be str, got {type(name).__name__}")
 
     return name.upper()
+

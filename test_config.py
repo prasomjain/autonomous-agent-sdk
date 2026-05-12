@@ -1,4 +1,4 @@
-"""Test suite for config module."""
+"""Tests for config.py module."""
 
 import os
 from pathlib import Path
@@ -6,119 +6,138 @@ from unittest.mock import patch
 
 import pytest
 
-from config import Config
+from config import AgentConfig, load_config
 
 
-class TestConfig:
-    """Tests for Config class."""
+class TestAgentConfig:
+    """Test suite for AgentConfig dataclass."""
 
-    def test_config_defaults(self):
-        """Test default configuration values."""
+    def test_default_initialization(self, tmp_path: Path) -> None:
+        """Test AgentConfig with default values."""
+        config = AgentConfig(root_dir=tmp_path)
+
+        assert config.model == "claude-sonnet"
+        assert config.thinking_enabled is False
+        assert config.permission_mode == "acceptEdits"
+        assert config.allowed_tools == ["Read", "Edit", "Glob", "Bash", "LS"]
+        assert config.root_dir == tmp_path
+        assert config.logs_dir == tmp_path / "logs"
+        assert config.notes_data_dir == tmp_path / "notes_data"
+
+    def test_directories_created_on_init(self, tmp_path: Path) -> None:
+        """Test that directories are created during initialization."""
+        config = AgentConfig(root_dir=tmp_path)
+
+        assert config.logs_dir is not None
+        assert config.logs_dir.exists()
+        assert config.notes_data_dir is not None
+        assert config.notes_data_dir.exists()
+
+    def test_custom_paths(self, tmp_path: Path) -> None:
+        """Test AgentConfig with custom directory paths."""
+        custom_logs = tmp_path / "custom_logs"
+        custom_notes = tmp_path / "custom_notes"
+
+        config = AgentConfig(
+            root_dir=tmp_path,
+            logs_dir=custom_logs,
+            notes_data_dir=custom_notes,
+        )
+
+        assert config.logs_dir == custom_logs
+        assert config.notes_data_dir == custom_notes
+        assert custom_logs.exists()
+        assert custom_notes.exists()
+
+    def test_custom_model(self, tmp_path: Path) -> None:
+        """Test AgentConfig with custom model."""
+        config = AgentConfig(root_dir=tmp_path, model="claude-opus")
+        assert config.model == "claude-opus"
+
+    def test_thinking_enabled(self, tmp_path: Path) -> None:
+        """Test AgentConfig with thinking enabled."""
+        config = AgentConfig(root_dir=tmp_path, thinking_enabled=True)
+        assert config.thinking_enabled is True
+
+    def test_get_mcp_server_config(self, tmp_path: Path) -> None:
+        """Test MCP server configuration generation."""
+        config = AgentConfig(root_dir=tmp_path)
+        mcp_config = config.get_mcp_server_config()
+
+        assert "filesystem" in mcp_config
+        assert "notes" in mcp_config
+
+        # Check filesystem server config
+        fs_config = mcp_config["filesystem"]
+        assert fs_config["type"] == "stdio"
+        assert fs_config["command"] == "npx"
+        assert str(tmp_path) in fs_config["args"]
+
+        # Check notes server config
+        notes_config = mcp_config["notes"]
+        assert notes_config["type"] == "stdio"
+        assert notes_config["command"] == "python"
+
+    def test_validate_success(self, tmp_path: Path) -> None:
+        """Test validation with valid configuration."""
+        with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-key"}):
+            config = AgentConfig(root_dir=tmp_path)
+            issues = config.validate()
+            assert issues == []
+
+    def test_validate_missing_api_key(self, tmp_path: Path) -> None:
+        """Test validation fails when API key is missing."""
         with patch.dict(os.environ, {}, clear=True):
-            cfg = Config()
-            assert cfg.model == "claude-sonnet"
-            assert cfg.permission_mode == "acceptEdits"
-            assert "Glob" in cfg.allowed_tools
-            assert "Edit" in cfg.allowed_tools
+            config = AgentConfig(root_dir=tmp_path)
+            issues = config.validate()
+            assert any("ANTHROPIC_API_KEY" in issue for issue in issues)
 
-    def test_config_from_environment(self):
-        """Test configuration from environment variables."""
-        env = {
-            "ANTHROPIC_API_KEY": "test-key",
-            "ANTHROPIC_BASE_URL": "http://test.com",
-            "CLAUDE_MODEL": "claude-opus",
-            "PERMISSION_MODE": "requireApproval",
-            "ALLOWED_TOOLS": "Read,Write,Bash",
-        }
-        with patch.dict(os.environ, env, clear=True):
-            cfg = Config()
-            assert cfg.anthropic_api_key == "test-key"
-            assert cfg.anthropic_base_url == "http://test.com"
-            assert cfg.model == "claude-opus"
-            assert cfg.permission_mode == "requireApproval"
-            assert cfg.allowed_tools == ["Read", "Write", "Bash"]
+    def test_validate_empty_model(self, tmp_path: Path) -> None:
+        """Test validation fails with empty model."""
+        with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-key"}):
+            config = AgentConfig(root_dir=tmp_path, model="")
+            issues = config.validate()
+            assert any("Model identifier" in issue for issue in issues)
 
-    def test_config_workspace_path_default(self):
-        """Test workspace path defaults to project root."""
+    def test_validate_invalid_permission_mode(self, tmp_path: Path) -> None:
+        """Test validation fails with invalid permission mode."""
+        with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-key"}):
+            config = AgentConfig(root_dir=tmp_path, permission_mode="invalid")
+            issues = config.validate()
+            assert any("Invalid permission_mode" in issue for issue in issues)
+
+    def test_validate_nonexistent_root_dir(self, tmp_path: Path) -> None:
+        """Test validation fails with non-existent root directory."""
+        with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-key"}):
+            # Create config with valid temp path first
+            config = AgentConfig(root_dir=tmp_path)
+
+            # Then set root_dir to non-existent path for validation
+            fake_dir = tmp_path / "nonexistent_subdir"
+            config.root_dir = fake_dir
+
+            issues = config.validate()
+            assert any("Root directory does not exist" in issue for issue in issues)
+
+
+class TestLoadConfig:
+    """Test suite for load_config function."""
+
+    def test_load_config_success(self, tmp_path: Path) -> None:
+        """Test successful config loading."""
+        with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-key"}):
+            config = load_config(root_dir=tmp_path)
+            assert isinstance(config, AgentConfig)
+            assert config.root_dir == tmp_path
+
+    def test_load_config_validation_failure(self, tmp_path: Path) -> None:
+        """Test config loading fails with invalid configuration."""
         with patch.dict(os.environ, {}, clear=True):
-            cfg = Config()
-            assert Path(cfg.workspace_path).exists()
+            with pytest.raises(ValueError, match="Configuration validation failed"):
+                load_config(root_dir=tmp_path)
 
-    def test_config_feature_flags(self):
-        """Test feature flag configuration."""
-        env = {
-            "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1",
-            "CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING": "1",
-        }
-        with patch.dict(os.environ, env, clear=True):
-            cfg = Config()
-            assert cfg.disable_experimental_betas is True
-            assert cfg.disable_adaptive_thinking is True
-
-    def test_config_feature_flags_false(self):
-        """Test feature flags default to False."""
-        with patch.dict(os.environ, {}, clear=True):
-            cfg = Config()
-            assert cfg.disable_experimental_betas is False
-            assert cfg.disable_adaptive_thinking is False
-
-    def test_config_validate_missing_api_key(self):
-        """Test validation fails without API key."""
-        with patch.dict(os.environ, {}, clear=True):
-            cfg = Config()
-            with pytest.raises(ValueError, match="ANTHROPIC_API_KEY"):
-                cfg.validate()
-
-    def test_config_validate_invalid_workspace(self):
-        """Test validation fails with invalid workspace path."""
-        env = {
-            "ANTHROPIC_API_KEY": "test-key",
-            "WORKSPACE_PATH": "/nonexistent/path",
-        }
-        with patch.dict(os.environ, env, clear=True):
-            cfg = Config()
-            with pytest.raises(ValueError, match="Workspace path does not exist"):
-                cfg.validate()
-
-    def test_config_validate_success(self):
-        """Test successful validation."""
-        env = {
-            "ANTHROPIC_API_KEY": "test-key",
-        }
-        with patch.dict(os.environ, env, clear=True):
-            cfg = Config()
-            cfg.validate()  # Should not raise
-
-    def test_config_to_dict(self):
-        """Test configuration serialization to dict."""
-        env = {
-            "ANTHROPIC_API_KEY": "test-key",
-            "CLAUDE_MODEL": "claude-haiku",
-        }
-        with patch.dict(os.environ, env, clear=True):
-            cfg = Config()
-            result = cfg.to_dict()
-            assert isinstance(result, dict)
-            assert result["model"] == "claude-haiku"
-            assert "anthropic_api_key" not in result  # Should not expose API key
-
-    def test_parse_list_env_empty(self):
-        """Test parsing empty list environment variable."""
-        with patch.dict(os.environ, {}, clear=True):
-            cfg = Config()
-            result = cfg._parse_list_env("NONEXISTENT", ["default"])
-            assert result == ["default"]
-
-    def test_parse_list_env_single_value(self):
-        """Test parsing single value list."""
-        with patch.dict(os.environ, {"TEST_LIST": "value1"}, clear=True):
-            cfg = Config()
-            result = cfg._parse_list_env("TEST_LIST", [])
-            assert result == ["value1"]
-
-    def test_parse_list_env_multiple_values(self):
-        """Test parsing multiple values with spaces."""
-        with patch.dict(os.environ, {"TEST_LIST": "val1, val2 , val3"}, clear=True):
-            cfg = Config()
-            result = cfg._parse_list_env("TEST_LIST", [])
-            assert result == ["val1", "val2", "val3"]
+    def test_load_config_default_root_dir(self) -> None:
+        """Test config loading with default root directory."""
+        with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-key"}):
+            config = load_config()
+            assert config.root_dir.exists()

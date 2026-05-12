@@ -40,7 +40,7 @@ jobs:
 
     - name: Run type checking
       run: |
-        uv run mypy agent.py config.py utils.py
+        uv run mypy agent.py config.py utils.py notes_mcp_server.py
       continue-on-error: true
 
     - name: Run linting

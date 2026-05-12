@@ -1,4 +1,4 @@
-"""Test suite for utils module."""
+"""Tests for utils.py module."""
 
 import pytest
 
@@ -6,115 +6,97 @@ from utils import calculate_average, get_user_name
 
 
 class TestCalculateAverage:
-    """Tests for calculate_average function."""
+    """Test suite for calculate_average function."""
 
-    def test_calculate_average_basic(self):
-        """Test basic average calculation."""
+    def test_calculate_average_normal_list(self) -> None:
+        """Test average calculation with normal numeric list."""
         result = calculate_average([1.0, 2.0, 3.0, 4.0, 5.0])
         assert result == 3.0
 
-    def test_calculate_average_single_element(self):
-        """Test average with single element."""
-        result = calculate_average([42.0])
-        assert result == 42.0
-
-    def test_calculate_average_empty_list(self):
-        """Test average with empty list."""
+    def test_calculate_average_empty_list(self) -> None:
+        """Test average calculation with empty list."""
         result = calculate_average([])
         assert result == 0.0
 
-    def test_calculate_average_negative_numbers(self):
-        """Test average with negative numbers."""
+    def test_calculate_average_single_element(self) -> None:
+        """Test average calculation with single element."""
+        result = calculate_average([42.0])
+        assert result == 42.0
+
+    def test_calculate_average_negative_numbers(self) -> None:
+        """Test average calculation with negative numbers."""
         result = calculate_average([-1.0, -2.0, -3.0])
         assert result == -2.0
 
-    def test_calculate_average_mixed_numbers(self):
-        """Test average with mixed positive and negative numbers."""
+    def test_calculate_average_mixed_numbers(self) -> None:
+        """Test average calculation with mixed positive and negative."""
         result = calculate_average([-10.0, 0.0, 10.0])
         assert result == 0.0
 
-    def test_calculate_average_float_precision(self):
-        """Test average with float precision."""
-        result = calculate_average([1.5, 2.5, 3.5])
-        assert result == pytest.approx(2.5)
-
-    def test_calculate_average_not_list_raises_error(self):
+    def test_calculate_average_type_error_not_list(self) -> None:
         """Test that non-list input raises TypeError."""
         with pytest.raises(TypeError, match="Expected list"):
-            calculate_average((1.0, 2.0, 3.0))  # tuple instead of list
+            calculate_average("not a list")  # type: ignore
 
-    def test_calculate_average_non_numeric_raises_error(self):
-        """Test that non-numeric elements raise TypeError."""
+    def test_calculate_average_type_error_non_numeric(self) -> None:
+        """Test that list with non-numeric values raises TypeError."""
         with pytest.raises(TypeError, match="All elements must be numeric"):
-            calculate_average([1.0, 2.0, "three"])
+            calculate_average([1.0, "two", 3.0])  # type: ignore
 
-    def test_calculate_average_none_in_list_raises_error(self):
-        """Test that None in list raises TypeError."""
-        with pytest.raises(TypeError, match="All elements must be numeric"):
-            calculate_average([1.0, None, 3.0])
+    def test_calculate_average_large_numbers(self) -> None:
+        """Test average calculation with large numbers."""
+        result = calculate_average([1e10, 2e10, 3e10])
+        assert result == 2e10
 
 
 class TestGetUserName:
-    """Tests for get_user_name function."""
+    """Test suite for get_user_name function."""
 
-    def test_get_user_name_basic(self):
-        """Test basic user name extraction."""
+    def test_get_user_name_valid_user(self) -> None:
+        """Test name extraction from valid user dict."""
         user = {"name": "alice", "email": "alice@example.com"}
-        result = get_user_name(user)
-        assert result == "ALICE"
+        assert get_user_name(user) == "ALICE"
 
-    def test_get_user_name_uppercase_input(self):
-        """Test with already uppercase name."""
-        user = {"name": "ALICE"}
-        result = get_user_name(user)
-        assert result == "ALICE"
+    def test_get_user_name_none_user(self) -> None:
+        """Test handling of None user."""
+        assert get_user_name(None) == ""
 
-    def test_get_user_name_mixed_case(self):
-        """Test with mixed case name."""
-        user = {"name": "AlIcE"}
-        result = get_user_name(user)
-        assert result == "ALICE"
-
-    def test_get_user_name_with_spaces(self):
-        """Test name with spaces."""
-        user = {"name": "alice smith"}
-        result = get_user_name(user)
-        assert result == "ALICE SMITH"
-
-    def test_get_user_name_none_user(self):
-        """Test with None user."""
-        result = get_user_name(None)
-        assert result == ""
-
-    def test_get_user_name_missing_name_key(self):
-        """Test with missing name key."""
+    def test_get_user_name_missing_name_key(self) -> None:
+        """Test handling of user dict without name key."""
         user = {"email": "bob@example.com"}
-        result = get_user_name(user)
-        assert result == ""
+        assert get_user_name(user) == ""
 
-    def test_get_user_name_none_value(self):
-        """Test with None as name value."""
-        user = {"name": None, "email": "bob@example.com"}
-        result = get_user_name(user)
-        assert result == ""
+    def test_get_user_name_none_value(self) -> None:
+        """Test handling of user dict with None name value."""
+        user = {"name": None, "email": "charlie@example.com"}
+        assert get_user_name(user) == ""
 
-    def test_get_user_name_empty_string(self):
-        """Test with empty string as name."""
+    def test_get_user_name_empty_string(self) -> None:
+        """Test handling of empty string name."""
         user = {"name": ""}
-        result = get_user_name(user)
-        assert result == ""
+        assert get_user_name(user) == ""
 
-    def test_get_user_name_not_dict_raises_error(self):
+    def test_get_user_name_uppercase_conversion(self) -> None:
+        """Test uppercase conversion of mixed case names."""
+        user = {"name": "JoHn DoE"}
+        assert get_user_name(user) == "JOHN DOE"
+
+    def test_get_user_name_type_error_not_dict(self) -> None:
         """Test that non-dict input raises TypeError."""
         with pytest.raises(TypeError, match="Expected dict or None"):
-            get_user_name("not a dict")
+            get_user_name("not a dict")  # type: ignore
 
-    def test_get_user_name_not_string_raises_error(self):
+    def test_get_user_name_type_error_non_string_name(self) -> None:
         """Test that non-string name value raises TypeError."""
         with pytest.raises(TypeError, match="Expected name to be str"):
-            get_user_name({"name": 123})
+            get_user_name({"name": 123})  # type: ignore
 
-    def test_get_user_name_list_raises_error(self):
-        """Test that list as name raises TypeError."""
-        with pytest.raises(TypeError, match="Expected name to be str"):
-            get_user_name({"name": ["alice"]})
+    def test_get_user_name_whitespace_only(self) -> None:
+        """Test handling of whitespace-only name."""
+        user = {"name": "   "}
+        assert get_user_name(user) == "   "
+
+    def test_get_user_name_special_characters(self) -> None:
+        """Test handling of names with special characters."""
+        user = {"name": "josé"}
+        assert get_user_name(user) == "JOSÉ"

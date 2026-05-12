@@ -1,87 +1,129 @@
-"""Configuration management for the agent application."""
+"""Configuration management for the Claude agent application."""
 
 import os
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
 from dotenv import load_dotenv
 
-# Load environment variables
 load_dotenv()
 
 
-class Config:
-    """Application configuration with environment variable support."""
+@dataclass
+class AgentConfig:
+    """
+    Configuration for Claude Agent SDK.
 
-    def __init__(self) -> None:
-        """Initialize configuration from environment variables."""
-        # API Configuration
-        self.anthropic_base_url = os.getenv(
-            "ANTHROPIC_BASE_URL", "https://api.anthropic.com"
-        )
-        self.anthropic_api_key = os.getenv("ANTHROPIC_API_KEY")
+    Attributes:
+        model: Claude model identifier
+        thinking_enabled: Whether to enable extended thinking
+        permission_mode: Permission handling strategy
+        allowed_tools: List of built-in tools to enable
+        root_dir: Project root directory
+        logs_dir: Directory for session logs
+        notes_data_dir: Directory for persistent notes storage
+        api_key: Anthropic API key (loaded from environment)
+    """
 
-        # Model Configuration
-        self.model = os.getenv("CLAUDE_MODEL", "claude-sonnet")
+    model: str = "claude-sonnet"
+    thinking_enabled: bool = False
+    permission_mode: str = "acceptEdits"
+    allowed_tools: list[str] = field(default_factory=lambda: [
+        "Read",
+        "Edit",
+        "Glob",
+        "Bash",
+        "LS",
+    ])
+    root_dir: Path = field(default_factory=lambda: Path.cwd())
+    logs_dir: Path | None = None
+    notes_data_dir: Path | None = None
+    api_key: str | None = field(default_factory=lambda: os.getenv("ANTHROPIC_API_KEY"))
 
-        # Project paths
-        self.project_root = Path(__file__).parent.resolve()
-        self.workspace_path = os.getenv(
-            "WORKSPACE_PATH", str(self.project_root)
-        )
+    def __post_init__(self) -> None:
+        """Initialize derived paths and create necessary directories."""
+        if self.logs_dir is None:
+            self.logs_dir = self.root_dir / "logs"
 
-        # Feature flags
-        self.disable_experimental_betas = os.getenv(
-            "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS", "0"
-        ) == "1"
-        self.disable_adaptive_thinking = os.getenv(
-            "CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING", "0"
-        ) == "1"
+        if self.notes_data_dir is None:
+            self.notes_data_dir = self.root_dir / "notes_data"
 
-        # Tool Configuration
-        self.allowed_tools = self._parse_list_env(
-            "ALLOWED_TOOLS", ["Glob", "Edit", "Read", "LS"]
-        )
+        # Ensure directories exist
+        self.logs_dir.mkdir(exist_ok=True)
+        self.notes_data_dir.mkdir(exist_ok=True)
 
-        # Permission mode
-        self.permission_mode = os.getenv("PERMISSION_MODE", "acceptEdits")
-
-    def _parse_list_env(self, key: str, default: list[str]) -> list[str]:
-        """Parse comma-separated environment variable into a list."""
-        value = os.getenv(key)
-        if value:
-            return [item.strip() for item in value.split(",")]
-        return default
-
-    def validate(self) -> None:
+    def get_mcp_server_config(self) -> dict[str, dict]:
         """
-        Validate required configuration.
+        Generate MCP server configuration dictionary.
 
-        Raises:
-            ValueError: If required configuration is missing or invalid.
+        Returns:
+            Dictionary mapping server names to their configurations
         """
-        if not self.anthropic_api_key:
-            raise ValueError(
-                "ANTHROPIC_API_KEY environment variable is required"
-            )
-
-        if not Path(self.workspace_path).exists():
-            raise ValueError(
-                f"Workspace path does not exist: {self.workspace_path}"
-            )
-
-    def to_dict(self) -> dict[str, Any]:
-        """Convert configuration to dictionary."""
         return {
-            "anthropic_base_url": self.anthropic_base_url,
-            "model": self.model,
-            "workspace_path": self.workspace_path,
-            "allowed_tools": self.allowed_tools,
-            "permission_mode": self.permission_mode,
-            "disable_experimental_betas": self.disable_experimental_betas,
-            "disable_adaptive_thinking": self.disable_adaptive_thinking,
+            "filesystem": {
+                "type": "stdio",
+                "command": "npx",
+                "args": [
+                    "-y",
+                    "@modelcontextprotocol/server-filesystem",
+                    str(self.root_dir),
+                ],
+            },
+            "notes": {
+                "type": "stdio",
+                "command": "python",
+                "args": [
+                    str(self.root_dir / "notes_mcp_server.py"),
+                ],
+            },
         }
 
+    def validate(self) -> list[str]:
+        """
+        Validate configuration and return list of issues.
 
-# Global config instance
-config = Config()
+        Returns:
+            List of validation error messages (empty if valid)
+        """
+        issues = []
+
+        if not self.api_key:
+            issues.append("ANTHROPIC_API_KEY environment variable not set")
+
+        if not self.model:
+            issues.append("Model identifier cannot be empty")
+
+        if self.permission_mode not in ["acceptEdits", "prompt", "reject"]:
+            issues.append(f"Invalid permission_mode: {self.permission_mode}")
+
+        if not self.root_dir.exists():
+            issues.append(f"Root directory does not exist: {self.root_dir}")
+
+        return issues
+
+
+def load_config(root_dir: Path | None = None) -> AgentConfig:
+    """
+    Load configuration with optional root directory override.
+
+    Args:
+        root_dir: Optional root directory path
+
+    Returns:
+        Configured AgentConfig instance
+
+    Raises:
+        ValueError: If configuration is invalid
+    """
+    if root_dir is None:
+        root_dir = Path(__file__).parent.resolve()
+
+    config = AgentConfig(root_dir=root_dir)
+
+    issues = config.validate()
+    if issues:
+        error_msg = "Configuration validation failed:\n"
+        error_msg += "\n".join(f"  - {issue}" for issue in issues)
+        raise ValueError(error_msg)
+
+    return config
