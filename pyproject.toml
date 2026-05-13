@@ -6,7 +6,12 @@ readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "claude-agent-sdk>=0.1.71",
+    "langfuse[openai]>=4.6.1",
     "mcp>=1.27.0",
+    "openinference-instrumentation-claude-agent-sdk>=0.1.2",
+    "opentelemetry-exporter-otlp>=1.41.1",
+    "opentelemetry-exporter-otlp-proto-http>=1.41.1",
+    "opentelemetry-sdk>=1.41.1",
     "python-dotenv>=1.0.0",
 ]
 

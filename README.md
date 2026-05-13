@@ -6,6 +6,7 @@ A production-ready autonomous software engineering agent built with the Claude A
 
 - **Autonomous Agent Orchestration**: Self-directed task execution with structured planning
 - **MCP Integration**: Custom note-taking server for persistent memory
+- **Langfuse Tracing**: Production-grade LLM observability via OpenTelemetry
 - **Structured Observability**: JSONL-based logging for debugging and analytics
 - **Type-Safe Configuration**: Centralized config management with validation
 - **Comprehensive Testing**: Full test coverage with pytest
@@ -33,6 +34,7 @@ my-agent/
 ### Agent Design Pattern
 
 The agent uses a **monolithic async orchestration pattern** with:
+
 - Message streaming from Claude Agent SDK
 - Event-driven tool execution (local and MCP)
 - Structured logging for all agent actions
@@ -41,6 +43,7 @@ The agent uses a **monolithic async orchestration pattern** with:
 ### MCP Server Architecture
 
 Custom FastMCP server providing:
+
 - **save_note**: Store architectural findings and insights
 - **list_notes**: Retrieve all stored notes
 - **search_notes**: Query notes by keyword
@@ -78,6 +81,7 @@ uv run python agent.py
 ```
 
 The agent will:
+
 1. Initialize with configured MCP servers
 2. Execute the autonomous task from the prompt
 3. Log all actions to `logs/session_<timestamp>.jsonl`
@@ -101,8 +105,17 @@ config = AgentConfig(
 ### Environment Variables
 
 ```bash
+# Required for Claude Agent SDK
 ANTHROPIC_API_KEY=your_api_key_here
+
+# Optional: Langfuse tracing (get keys from https://cloud.langfuse.com)
+LANGFUSE_PUBLIC_KEY=pk-lf-...
+LANGFUSE_SECRET_KEY=sk-lf-...
+LANGFUSE_HOST=https://cloud.langfuse.com
+LANGFUSE_TRACE_NAME=my-agent
 ```
+
+See [LANGFUSE_TRACING.md](./LANGFUSE_TRACING.md) for detailed setup and usage.
 
 ## Testing
 
@@ -156,22 +169,27 @@ All agent actions are logged to `logs/session_<timestamp>.jsonl`:
   "event_type": "local_tool_call",
   "payload": {
     "tool": "Read",
-    "input": {"file_path": "/path/to/file"}
+    "input": { "file_path": "/path/to/file" }
   }
 }
 ```
 
 Event types tracked:
+
 - `session_start` / `session_complete`
 - `system_message` / `assistant_text`
 - `thinking_trace`
 - `local_tool_call` / `local_tool_result`
 - `mcp_tool_call` / `mcp_tool_result`
 
+When Langfuse credentials are present, the agent also propagates `session_id`, `trace_name`, tags, and metadata into the active Langfuse trace so each run is easy to find in the UI.
+
 ## Project Structure
 
 ### agent.py (386 lines)
+
 Main orchestration logic:
+
 - Configuration setup
 - MCP server registration
 - Message streaming and routing
@@ -179,7 +197,9 @@ Main orchestration logic:
 - Session lifecycle management
 
 ### config.py (135 lines)
+
 Centralized configuration:
+
 - Type-safe dataclass configuration
 - Environment variable loading
 - Path management
@@ -187,7 +207,9 @@ Centralized configuration:
 - MCP server config generation
 
 ### notes_mcp_server.py (150 lines)
+
 Custom MCP server:
+
 - FastMCP framework integration
 - JSON-based persistence
 - CRUD operations for notes
@@ -195,7 +217,9 @@ Custom MCP server:
 - Input validation
 
 ### utils.py (73 lines)
+
 Utility functions:
+
 - `calculate_average`: Statistical computations
 - `get_user_name`: User data extraction
 
