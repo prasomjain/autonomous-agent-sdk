@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import time
+import uuid
 from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
@@ -39,8 +40,8 @@ LOGS_DIR = ROOT_DIR / "logs"
 LOGS_DIR.mkdir(exist_ok=True)
 
 SESSION_LOG_FILE = LOGS_DIR / f"session_{int(time.time())}.jsonl"
-SESSION_ID = f"agent-session-{int(time.time())}"
-TRACE_NAME = os.getenv("LANGFUSE_TRACE_NAME", "agent-session")
+SESSION_ID = str(uuid.uuid4())
+TRACE_NAME = SESSION_ID
 TRACE_TAGS = ["claude-agent-sdk", "mcp", "my-agent"]
 
 trace_provider: TracerProvider | None = None
@@ -112,7 +113,8 @@ def apply_usage_attributes(span: OtelSpan, message: ResultMessage) -> None:
     cost = getattr(message, "total_cost_usd", None)
     if cost is not None:
         span.set_attribute(SpanAttributes.LLM_COST_TOTAL, float(cost))
-
+    if hasattr(message, "result"):
+        span.set_attribute("output", str(message.result))  # Capture a snippet of the output for debugging
     # Preserve the raw payloads for debugging without depending on a single shape.
     if usage:
         span.set_attribute(SpanAttributes.LLM_INVOCATION_PARAMETERS, json.dumps(usage, default=str))
@@ -237,19 +239,20 @@ async def main() -> None:
     if langfuse_client is not None:
         tracing_context = propagate_attributes(
             session_id=SESSION_ID,
+            user_id = "prasom_jain",
             trace_name=TRACE_NAME,
             tags=TRACE_TAGS,
             metadata={
                 "agent_version": "0.1.0",
                 "orchestrator": "claude-agent-sdk",
                 "workspace": str(ROOT_DIR),
+                "tenant_id": "beta-testers-001",
             },
         )
 
     prompt = (
-        "Analyze this repository structure, create a short execution plan, "
-        "inspect the important files, and save one architectural observation "
-        "into the Notes MCP memory system. If save_note permission is denied, I give you permission here to store it in notes_data folder."
+        "Analyze this repository structure, "
+        "inspect the important files, and "
         "summarize your findings clearly in text output."
     )
 
@@ -257,6 +260,26 @@ async def main() -> None:
         tracer = trace.get_tracer("agent-debug")
         with tracing_context:
             with tracer.start_as_current_span("langfuse.root_observation") as span:
+
+                span.set_attribute("input", prompt)
+
+                # 2. FORMAT AVAILABLE TOOLS FOR LANGFUSE
+                all_tool_names = options.allowed_tools + list(options.mcp_servers.keys())
+                formatted_available_tools = []
+                for name in all_tool_names:
+                    formatted_available_tools.append({
+                        "type": "function",
+                        "function":{"name": name,
+                                     "description": f"Capabilities for {name}"
+                                    }
+                    })
+                
+                # Use the SpanAttributes constant to be perfectly safe
+                span.set_attribute(SpanAttributes.LLM_TOOLS, json.dumps(formatted_available_tools))
+                
+                # 3. Create an empty list
+                executed_tools = []
+
                 async for message in query(prompt=prompt, options=options):
                     section(type(message).__name__)
 
@@ -292,6 +315,15 @@ async def main() -> None:
                                 print("\n[LOCAL TOOL CALL]")
                                 print(f"Tool Name : {block.name}")
                                 safe_print(f"Tool Input: {block.input}")
+                                # ADD THIS: Save the tool call perfectly matching OpenAI Schema
+                                executed_tools.append({
+                                    "id": f"call_{uuid.uuid4().hex[:10]}",  # <-- ADDED THIS REQUIRED ID!
+                                    "type": "function",
+                                    "function": {
+                                        "name": block.name,
+                                        "arguments": json.dumps(block.input) if isinstance(block.input, dict) else str(block.input)
+                                    }
+                                })
                                 await write_log(
                                     "local_tool_call",
                                     {"tool": block.name, "input": block.input},
@@ -301,6 +333,15 @@ async def main() -> None:
                                 print("\n[MCP TOOL CALL]")
                                 print(f"Tool Name : {block.name}")
                                 safe_print(f"Tool Input: {block.input}")
+                                # ADD THIS: Save the tool call perfectly matching OpenAI Schema
+                                executed_tools.append({
+                                    "id": f"call_{uuid.uuid4().hex[:10]}",  # <-- ADDED THIS REQUIRED ID!
+                                    "type": "function",
+                                    "function": {
+                                        "name": block.name,
+                                        "arguments": json.dumps(block.input) if isinstance(block.input, dict) else str(block.input)
+                                    }
+                                })
                                 await write_log(
                                     "mcp_tool_call",
                                     {"tool": block.name, "input": block.input},
@@ -345,6 +386,9 @@ async def main() -> None:
                         print("\n[FINAL RESULT]")
                         safe_print(message.result)
                         apply_usage_attributes(span, message)
+                        span.set_attribute("output", str(message.result))
+                        if executed_tools:
+                            span.set_attribute("llm.tool_calls", json.dumps(executed_tools))
                         await write_log(
                             "final_result",
                             {
